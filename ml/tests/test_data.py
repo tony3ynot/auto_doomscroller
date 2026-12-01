@@ -45,3 +45,8 @@ def test_load_export_can_leave_days_out(tmp_path):
     _, kept = load_export(tmp_path, until=date(2026, 11, 6), without=[date(2026, 11, 5)])
     assert kept["id"].tolist() == [0, 2]
     assert load_export(tmp_path)[1]["id"].tolist() == [0, 1, 2, 3]
+    # The reels start at 22:46:40 in Seoul on consecutive days; an hour around that on 11-06 takes only the third.
+    from datetime import datetime
+
+    stretch = [(datetime(2026, 11, 6, 22, 30), datetime(2026, 11, 6, 23, 30))]
+    assert load_export(tmp_path, without_between=stretch)[1]["id"].tolist() == [0, 1, 3]

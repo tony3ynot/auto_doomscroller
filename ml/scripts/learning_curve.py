@@ -13,13 +13,12 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import date
 from pathlib import Path
 
 import numpy as np
 
 from autodoom.embed import embeddings
-from autodoom.experiment import CONTEXT, CREATOR, build, with_embedding
+from autodoom.experiment import CONTEXT, CREATOR, add_selection, build, selection, with_embedding
 from autodoom.features import decision_features
 from autodoom.labels import SKIP
 from autodoom.metrics import bootstrap_ci, coverage_at_precision, group_auc
@@ -75,12 +74,10 @@ def main() -> None:
     parser.add_argument("--test-days", type=int, default=7, help="days at the end of the export to test on")
     parser.add_argument("--c", type=float, default=1.0, help="inverse L2 strength of the logistic regression")
     parser.add_argument("--components", type=int, default=8, help="principal components of the frame head")
-    parser.add_argument("--until", type=date.fromisoformat, help="last day to use (YYYY-MM-DD), e.g. before a test day")
-    parser.add_argument("--without", type=date.fromisoformat, nargs="+", default=[],
-                        help="days to leave out altogether (YYYY-MM-DD), e.g. ones spent testing the app")
+    add_selection(parser)
     args = parser.parse_args()
 
-    data = build(args.export, 1, {}, args.until, args.without)
+    data = build(args.export, 1, {}, **selection(args))
     data, frame = with_embedding(data, "frame", embeddings(args.export, data, ENCODER).to_numpy())
     days = sorted(data["day"].unique())
     test_start = days[-args.test_days]
@@ -112,8 +109,7 @@ def main() -> None:
     figure(results, args.out / "learning_curve", args.test_days)
     run = write_run(
         args.out, "ml/scripts/learning_curve.py", args.export, collection=[days[0], days[-1]], reels=len(data),
-        test_days=args.test_days, test_period=[test_start, days[-1]], c=args.c, components=args.components, until=args.until,
-        without=args.without,
+        test_days=args.test_days, test_period=[test_start, days[-1]], c=args.c, components=args.components, **selection(args),
     )
 
     rows = ["| Days of use | Training reels | " + " | ".join(sets) + " | Coverage @80% |", "|---|---|---|---|---|"]

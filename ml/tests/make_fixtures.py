@@ -25,7 +25,7 @@ from autodoom.model import skip_model
 
 FIXTURES = Path(__file__).parent / "fixtures"
 INSTAGRAM = "com.instagram.android"
-START_MS = 1_793_800_000_000  # 2026-11-04 23:06 in Seoul, so the reels run past midnight
+START_MS = 1_793_800_000_000  # 2026-11-04 22:46 in Seoul, so the reels run past midnight
 
 
 def reels(n: int = 80, seed: int = 0) -> list[dict]:

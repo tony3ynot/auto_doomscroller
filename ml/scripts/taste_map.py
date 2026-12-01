@@ -18,14 +18,13 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import date
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from autodoom.embed import embeddings, first_frame, is_blank
-from autodoom.experiment import build
+from autodoom.experiment import add_selection, build, selection
 from autodoom.labels import SKIP
 from autodoom.metrics import group_auc
 from autodoom.report import write_run
@@ -176,12 +175,10 @@ def main() -> None:
     parser.add_argument("export", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--groups", type=int, default=30, help="k-means groups, before groups with the same name are merged")
-    parser.add_argument("--until", type=date.fromisoformat, help="last day to use (YYYY-MM-DD)")
-    parser.add_argument("--without", type=date.fromisoformat, nargs="+", default=[],
-                        help="days to leave out altogether (YYYY-MM-DD), e.g. ones spent testing the app")
+    add_selection(parser)
     args = parser.parse_args()
 
-    data = build(args.export, 1, {}, args.until, args.without)
+    data = build(args.export, 1, {}, **selection(args))
     frames = embeddings(args.export, data, ENCODER)
     shown = data[frames.notna().all(axis=1) & ~data["is_ad"].astype(bool)]
     blank = np.array([is_blank(first_frame(args.export, reel)) for reel in shown["id"]])
@@ -230,7 +227,7 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "metrics.json").write_text(json.dumps(results, indent=2) + "\n")
     run = write_run(args.out, "ml/scripts/taste_map.py", args.export, collection=[data["day"].min(), data["day"].max()],
-                    reels=len(data), groups=args.groups, until=args.until, without=args.without)
+                    reels=len(data), groups=args.groups, **selection(args))
 
     topics_figure(topics, overall, args.out / "topics")
     points = TSNE(2, perplexity=40, init="pca", random_state=0).fit_transform(vectors)

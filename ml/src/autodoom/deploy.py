@@ -86,7 +86,7 @@ def predict(weights: dict, x: np.ndarray, frame: np.ndarray) -> np.ndarray:
 
 def main() -> None:
     from .embed import embeddings
-    from .experiment import CONTEXT, CREATOR, build, fold_scores, with_embedding
+    from .experiment import CONTEXT, CREATOR, add_selection, build, fold_scores, selection, with_embedding
     from .labels import SKIP
     from .model import skip_model
     from .report import git_commit
@@ -96,12 +96,10 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--c", type=float, default=1.0, help="inverse L2 strength of the logistic regression")
     parser.add_argument("--components", type=int, default=8, help="principal components of the frame embedding")
-    parser.add_argument("--until", type=date.fromisoformat, help="last day to train on (YYYY-MM-DD)")
-    parser.add_argument("--without", type=date.fromisoformat, nargs="+", default=[],
-                        help="days to leave out altogether (YYYY-MM-DD), e.g. ones spent testing the app")
+    add_selection(parser)
     args = parser.parse_args()
 
-    data = build(args.export, 1, {}, args.until, args.without)
+    data = build(args.export, 1, {}, **selection(args))
     data, columns = with_embedding(data, "frame", embeddings(args.export, data, ENCODER).to_numpy())
     train = data[data["label"].notna() & ~data["revisit"] & data["has_frame"]]
     features = CONTEXT + CREATOR

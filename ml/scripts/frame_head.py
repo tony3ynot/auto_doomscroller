@@ -13,14 +13,13 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import date
 from pathlib import Path
 
 import numpy as np
 
 from autodoom.embed import embeddings
-from autodoom.experiment import (CONTEXT, CREATOR, METRIC_NOTES, auc_change, auc_figure, build, fold_scores,
-                                 summarize, table, with_embedding)
+from autodoom.experiment import (CONTEXT, CREATOR, METRIC_NOTES, add_selection, auc_change, auc_figure, build,
+                                 fold_scores, selection, summarize, table, with_embedding)
 from autodoom.report import write_run
 
 SIMILARITY = {"frame_mobilenet": "mobilenet_v3_small", "caption_e5": "e5_small"}
@@ -48,12 +47,10 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--k", type=int, default=20, help="neighbours for the similarity scores")
     parser.add_argument("--c", type=float, default=1.0, help="inverse L2 strength of the logistic regression")
-    parser.add_argument("--until", type=date.fromisoformat, help="last day to use (YYYY-MM-DD), e.g. before a test day")
-    parser.add_argument("--without", type=date.fromisoformat, nargs="+", default=[],
-                        help="days to leave out altogether (YYYY-MM-DD), e.g. ones spent testing the app")
+    add_selection(parser)
     args = parser.parse_args()
 
-    data = build(args.export, args.k, SIMILARITY, args.until, args.without)
+    data = build(args.export, args.k, SIMILARITY, **selection(args))
     columns = {}
     for model in sorted({m for _, m, _ in SETS.values() if m}):
         # A reel without a caption gets the zero vector; has_caption is already in the context.
@@ -75,7 +72,7 @@ def main() -> None:
     auc_figure(results, args.out / "auc_frame_head", DEPLOYABLE)
     run = write_run(
         args.out, "ml/scripts/frame_head.py", args.export, collection=[data["day"].min(), data["day"].max()],
-        reels=len(data), evaluated=len(eval_set), k=args.k, c=args.c, until=args.until, without=args.without,
+        reels=len(data), evaluated=len(eval_set), k=args.k, c=args.c, **selection(args),
     )
 
     lines = [

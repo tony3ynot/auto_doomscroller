@@ -13,14 +13,13 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import date
 from pathlib import Path
 
 import numpy as np
 
 from autodoom.deploy import ENCODER, predict
 from autodoom.embed import embeddings
-from autodoom.experiment import build, with_embedding
+from autodoom.experiment import add_selection, build, selection, with_embedding
 from autodoom.labels import SKIP
 from autodoom.metrics import bootstrap_ci, coverage_at_precision, group_auc, skip_auc
 from autodoom.report import write_run
@@ -60,13 +59,11 @@ def main() -> None:
     parser.add_argument("export", type=Path)
     parser.add_argument("--model", type=Path, required=True, help="the weight file that was on the phone")
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--until", type=date.fromisoformat, help="last day to use (YYYY-MM-DD)")
-    parser.add_argument("--without", type=date.fromisoformat, nargs="+", default=[],
-                        help="days to leave out altogether (YYYY-MM-DD), e.g. ones spent testing the app")
+    add_selection(parser)
     args = parser.parse_args()
 
     weights = json.loads(args.model.read_text())
-    data = build(args.export, 1, {}, args.until, args.without)
+    data = build(args.export, 1, {}, **selection(args))
     data, frame = with_embedding(data, "frame", embeddings(args.export, data, ENCODER).to_numpy())
     scored = data[data["p_skip"].notna()].copy()
     replayable = scored[scored["has_frame"]].copy()
@@ -93,7 +90,7 @@ def main() -> None:
     (args.out / "metrics.json").write_text(json.dumps(results, indent=2) + "\n")
     trained = weights.get("trained", {})
     write_run(args.out, "ml/scripts/live_predictions.py", args.export, model_trained=trained, scored=len(scored),
-              until=args.until, without=args.without)
+              **selection(args))
 
     a, phone, offline = results["agreement"], results["phone"], results["offline"]
     rows = ["| P(skip) at least | Reels Auto mode would skip | Of those, really skipped | Share of all SKIPs |", "|---|---|---|---|"]

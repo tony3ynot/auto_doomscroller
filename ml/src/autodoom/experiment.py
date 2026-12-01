@@ -4,7 +4,7 @@ how results are tabulated and drawn. The scripts in ``ml/scripts`` pick the feat
 from __future__ import annotations
 
 from collections.abc import Iterable
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import numpy as np
@@ -28,12 +28,27 @@ CONTEXT = [
 CREATOR = ["log_creator_seen", "creator_skip_rate"]
 
 
+def add_selection(parser) -> None:
+    """The command-line options that say which reels of an export a script uses."""
+    parser.add_argument("--until", type=date.fromisoformat, help="last day to use (YYYY-MM-DD)")
+    parser.add_argument("--without", type=date.fromisoformat, nargs="+", default=[],
+                        help="days to leave out altogether (YYYY-MM-DD), e.g. ones spent testing the app")
+    parser.add_argument("--without-between", type=datetime.fromisoformat, nargs=2, action="append", default=[],
+                        metavar=("START", "END"),
+                        help="leave out the reels that started in this stretch (YYYY-MM-DDTHH:MM, local time); repeatable")
+
+
+def selection(args) -> dict:
+    """What ``add_selection`` parsed, as keyword arguments for ``build`` and for ``write_run``."""
+    return {"until": args.until, "without": args.without, "without_between": [tuple(pair) for pair in args.without_between]}
+
+
 def build(export: Path, k: int, similarity: dict[str, str], until: date | None = None,
-          without: Iterable[date] = ()) -> pd.DataFrame:
-    """All reels in time order (up to ``until``, leaving out the days in ``without``) with their
-    label, decision-time features, and for each ``similarity`` entry (feature name -> embedding
-    model) the kNN skip share."""
-    _, reels = load_export(export, until, without)
+          without: Iterable[date] = (), without_between: Iterable[tuple[datetime, datetime]] = ()) -> pd.DataFrame:
+    """All reels in time order (see ``load_export`` for ``until``, ``without`` and
+    ``without_between``) with their label, decision-time features, and for each ``similarity``
+    entry (feature name -> embedding model) the kNN skip share."""
+    _, reels = load_export(export, until, without, without_between)
     reels = clean(reels).sort_values("started_at_ms").reset_index(drop=True)
     reels["label"] = relabel(reels)
     features = decision_features(reels)
