@@ -153,7 +153,11 @@ class ReelsAccessibilityService : AccessibilityService() {
         if (rootInActiveWindow?.packageName?.toString() in adapters) scheduleRead() else pauseTracking()
     }
 
-    private val pauseExpiry = Runnable { tracker.expirePause() }
+    /** The user left the feed and didn't come back: the viewing is over, a good moment to learn from it. */
+    private val pauseExpiry = Runnable {
+        tracker.expirePause()
+        AppGraph.skipPredictor.retrain(AppGraph.appScope)
+    }
 
     private fun pauseTracking() {
         HandsFree.setFeedVisible(false)
@@ -454,7 +458,7 @@ class ReelsAccessibilityService : AccessibilityService() {
         capturer.cancelPending()
     }
 
-    /** The session is over: stop, and let the model learn from what it added. */
+    /** Tracking is off: stop, and let the model learn from what the session added. */
     private fun stopTracking() {
         HandsFree.setFeedVisible(false)
         cancelFrames()

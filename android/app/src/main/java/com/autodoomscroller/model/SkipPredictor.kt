@@ -30,8 +30,9 @@ import kotlinx.coroutines.withContext
 /**
  * Predicts whether the user would skip the reel that just appeared, from its first frame and
  * the viewing history, and learns to: the model is fitted on this phone, from the reels in
- * its database, when a session ends ([SkipTrainer]). Nothing is read from or sent anywhere
- * else. Until there is enough to fit a model, reels are only embedded and recorded.
+ * its database, when the user leaves the feed and enough has been added since the last fit
+ * ([SkipTrainer]). Nothing is read from or sent anywhere else. Until there is enough to fit a
+ * model, reels are only embedded and recorded.
  *
  * [inputs] and [onReelFinished] are called from the main thread.
  */
@@ -95,12 +96,23 @@ class SkipPredictor(
         }
     }
 
-    /** Refits the model on everything recorded so far. Called when a session ends. */
+    /**
+     * Refits the model if there is enough new to learn from. Called when the user leaves the
+     * feed or turns the mode off, which can be many times a day, so the check is cheap.
+     */
     fun retrain(scope: CoroutineScope) {
         scope.launch {
-            delay(SAVE_GRACE_MS) // the session's last reel is still on its way into the database
-            fit()
+            delay(SAVE_GRACE_MS) // the last reel is still on its way into the database
+            if (worthRefitting()) fit()
         }
+    }
+
+    /** A first model as soon as it can be fitted; then after [NEW_REELS] more, or a day with any. */
+    private suspend fun worthRefitting(): Boolean {
+        val available = withContext(Dispatchers.IO) { repository.trainableCount() }
+        val fitted = _trainedOn.value?.reels ?: return available >= SkipTrainer.MIN_EXAMPLES
+        val stale = System.currentTimeMillis() - modelFile.lastModified() > STALE_AFTER_MS
+        return available - fitted >= NEW_REELS || (stale && available > fitted)
     }
 
     /** Everything was deleted: the model goes with the data it was fitted on. */
@@ -221,5 +233,7 @@ class SkipPredictor(
     private companion object {
         const val TAG = "SkipPredictor"
         const val SAVE_GRACE_MS = 2_000L
+        const val NEW_REELS = 25
+        const val STALE_AFTER_MS = 24 * 60 * 60 * 1000L
     }
 }

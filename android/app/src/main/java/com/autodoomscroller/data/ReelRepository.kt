@@ -37,5 +37,7 @@ class ReelRepository(private val dao: ReelDao) {
 
     suspend fun embeddedReelIds(): Set<Long> = dao.embeddedReelIds().toSet()
 
+    suspend fun trainableCount(): Int = dao.trainableCount()
+
     suspend fun deleteAll() = dao.deleteAll()
 }

@@ -38,6 +38,13 @@ interface ReelDao {
     @Query("SELECT reelId FROM frame_embeddings")
     suspend fun embeddedReelIds(): List<Long>
 
+    /** Reels the skip model can be fitted on: a first impression with a label and an embedding. */
+    @Query(
+        "SELECT COUNT(*) FROM reels INNER JOIN frame_embeddings ON frame_embeddings.reelId = reels.id " +
+            "WHERE reels.label IS NOT NULL AND reels.revisit = 0",
+    )
+    suspend fun trainableCount(): Int
+
     @Query("DELETE FROM frame_embeddings")
     suspend fun deleteAllEmbeddings()
 
