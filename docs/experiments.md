@@ -521,17 +521,22 @@ person's taste and stay out of the repo; this entry keeps the method and what it
 
 First frames grouped by what they show: CLIP ViT-B/32 embeddings, 30 k-means groups, each
 named after the description, out of 48, that fits it better than it fits the other groups.
-Groups with the same name are one topic; that left 19.
+Groups with the same name are one topic; that left 19. Then the groups were named again by
+hand, after a look at a sheet of each one's frames (`--names`), which left 25.
 
 - Topics do differ: their skip shares run from about a fifth to a half, against 32% for all
-  reels (chi-squared 101 on 18 degrees of freedom).
-- A topic's share half carries over. First half of the days against the second, over the 19
-  topics: Spearman 0.44 (p = 0.06). The two ends of the list hold; the middle shuffles.
+  reels (chi-squared 123 on 24 degrees of freedom with the hand-given names).
+- A topic's share carries over in part. First half of the days against the second: Spearman
+  0.57 (p = 0.003) over 24 hand-named topics, 0.44 (p = 0.06) over the 19 that CLIP named.
+  The two ends of the list hold; the middle shuffles.
 - The topic says little about one reel. Scoring each reel by its topic's share on earlier days
-  alone gives AUC 0.549. This is the frame head's +0.013 seen from another side.
-- The names are rough. Most first frames carry text, and the plain closest description called
-  nearly every group a captioned meme; naming a group by what sets it apart is better, but
-  a group named for scenery turned out to be news cards with Korean headlines.
+  alone gives AUC 0.559 (0.549 with CLIP's names). This is the frame head's +0.013 seen from
+  another side.
+- CLIP's names are rough. Most first frames carry text, and the plain closest description
+  called nearly every group a captioned meme; naming a group by what sets it apart is better,
+  but a group named for scenery turned out to be news cards with Korean headlines. The
+  groups are as much about the form of a reel (a card, a screenshot, a face with a headline)
+  as about its subject.
 - The groups move between runs: a week's more data changed which reels fall together.
 
 Looking at the groups turned up a fault in the data

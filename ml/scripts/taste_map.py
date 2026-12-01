@@ -10,6 +10,10 @@ skipped, and two checks say how much that is worth: whether a topic's share in t
 half of the days carries over to the second, and how well a reel's topic alone predicts a
 skip. First frames that show a loading screen instead of the reel are left out.
 
+CLIP's names are rough, and most of these frames carry text. ``--names`` takes a JSON file
+that gives a group, by its number in metrics.json, a better name: ``{"3": "news cards"}``.
+Groups given the same name are merged like any others.
+
 Writes metrics.json, summary.md, run.json, topics.pdf/png and map.pdf/png. Topics and
 shares only: nothing names a reel or a creator. Needs the ``embed`` and ``viz`` extras.
 """
@@ -66,6 +70,23 @@ def name_groups(centroids: np.ndarray) -> list[str]:
     closeness = centroids @ text.T
     standing = (closeness - closeness.mean(axis=0)) / closeness.std(axis=0)
     return [DESCRIPTIONS[i].removeprefix("a ").removeprefix("an ") for i in standing.argmax(axis=1)]
+
+
+def grouped(export: Path, groups: int, **selected) -> tuple[pd.DataFrame, np.ndarray, np.ndarray, np.ndarray, int]:
+    """The reels whose first frame shows something (ads and loading screens aside), their CLIP
+    embeddings, the k-means group of each, the groups' centroids, and how many loading
+    screens were left out."""
+    from sklearn.cluster import KMeans
+
+    data = build(export, 1, {}, **selected)
+    frames = embeddings(export, data, ENCODER)
+    shown = data[frames.notna().all(axis=1) & ~data["is_ad"].astype(bool)]
+    blank = np.array([is_blank(first_frame(export, reel)) for reel in shown["id"]])
+    shown = shown[~blank].copy()
+    vectors = frames.loc[shown.index].to_numpy(dtype=np.float32)
+    fitted = KMeans(groups, n_init=10, random_state=0).fit(vectors)
+    centroids = fitted.cluster_centers_ / np.linalg.norm(fitted.cluster_centers_, axis=1, keepdims=True)
+    return shown, vectors, fitted.labels_, centroids, int(blank.sum())
 
 
 def wilson(skips: int, n: int, z: float = 1.96) -> tuple[float, float]:
@@ -145,10 +166,12 @@ def map_figure(points: np.ndarray, deviation: np.ndarray, topic: np.ndarray, lab
     order = np.argsort(np.abs(deviation))  # the strongest tints on top
     drawn = ax.scatter(points[order, 0], points[order, 1], c=deviation[order], cmap=scale, vmin=-limit, vmax=limit,
                        s=2.2, linewidths=0, rasterized=True)
+    notes = []
     for name, text in label.items():
         x, y = np.median(points[topic == name], axis=0)
-        ax.annotate(text, (x, y), color=INK, fontsize=5.5, ha="center", va="center",
-                    bbox={"boxstyle": "round,pad=0.15", "facecolor": SURFACE, "edgecolor": "none", "alpha": 0.8})
+        notes.append(ax.annotate(text, (x, y), xytext=(0, 0), textcoords="offset points", color=INK, fontsize=5.5,
+                                 ha="center", va="center",
+                                 bbox={"boxstyle": "round,pad=0.15", "facecolor": SURFACE, "edgecolor": "none", "alpha": 0.8}))
     ax.set_xticks([])
     ax.set_yticks([])
     for side in ax.spines.values():
@@ -161,6 +184,24 @@ def map_figure(points: np.ndarray, deviation: np.ndarray, topic: np.ndarray, lab
     for tick, side in zip(bar.ax.get_xticklabels(), ("left", "center", "right")):
         tick.set_horizontalalignment(side)
     fig.tight_layout(pad=0.3)
+    # Topics sit close together: once the layout is fixed, push overlapping labels apart, up and down.
+    fig.canvas.draw()
+    boxes = [note.get_window_extent().extents.copy() for note in notes]  # x0, y0, x1, y1 in pixels
+    shift = [0.0] * len(notes)
+    for _ in range(200):
+        moved = False
+        for i in range(len(notes)):
+            for j in range(i + 1, len(notes)):
+                (ax0, ay0, ax1, ay1), (bx0, by0, bx1, by1) = boxes[i], boxes[j]
+                if ax0 < bx1 and bx0 < ax1 and ay0 + shift[i] < by1 + shift[j] and by0 + shift[j] < ay1 + shift[i]:
+                    upper, lower = (i, j) if ay0 + shift[i] >= by0 + shift[j] else (j, i)
+                    shift[upper] += 1.0
+                    shift[lower] -= 1.0
+                    moved = True
+        if not moved:
+            break
+    for note, pixels in zip(notes, shift):
+        note.set_position((0, pixels * 72 / fig.dpi))
     for ext in ("pdf", "png"):
         fig.savefig(path.with_suffix(f".{ext}"), dpi=300)
     plt.close(fig)
@@ -168,27 +209,21 @@ def map_figure(points: np.ndarray, deviation: np.ndarray, topic: np.ndarray, lab
 
 def main() -> None:
     from scipy.stats import chi2_contingency, spearmanr
-    from sklearn.cluster import KMeans
     from sklearn.manifold import TSNE
 
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("export", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--groups", type=int, default=30, help="k-means groups, before groups with the same name are merged")
+    parser.add_argument("--names", type=Path, help="JSON file of names to use for groups, by group number")
     add_selection(parser)
     args = parser.parse_args()
 
-    data = build(args.export, 1, {}, **selection(args))
-    frames = embeddings(args.export, data, ENCODER)
-    shown = data[frames.notna().all(axis=1) & ~data["is_ad"].astype(bool)]
-    blank = np.array([is_blank(first_frame(args.export, reel)) for reel in shown["id"]])
-    shown = shown[~blank].copy()
-    vectors = frames.loc[shown.index].to_numpy(dtype=np.float32)
-
-    groups = KMeans(args.groups, n_init=10, random_state=0).fit(vectors)
-    centroids = groups.cluster_centers_ / np.linalg.norm(groups.cluster_centers_, axis=1, keepdims=True)
-    names = name_groups(centroids)
-    shown["topic"] = [names[g] for g in groups.labels_]
+    shown, vectors, group, centroids, blank = grouped(args.export, args.groups, **selection(args))
+    clip_names = name_groups(centroids)
+    given = json.loads(args.names.read_text()) if args.names else {}
+    names = [given.get(str(g), clip_names[g]) for g in range(args.groups)]
+    shown["topic"] = [names[g] for g in group]
 
     judged = shown[shown["label"].notna() & ~shown["revisit"]].copy()
     judged["skipped"] = judged["label"] == SKIP
@@ -217,8 +252,10 @@ def main() -> None:
     alone = group_auc(judged["skipped"].to_numpy()[scored], scores[scored], judged["day"].astype(str).to_numpy()[scored])
 
     results = {
-        "reels": len(shown), "loading_screens": int(blank.sum()), "labeled": len(judged), "skip_share": overall,
-        "groups": args.groups, "topics": topics,
+        "reels": len(shown), "loading_screens": blank, "labeled": len(judged), "skip_share": overall,
+        "groups": [{"group": g, "frames": int((group == g).sum()), "clip_name": clip_names[g], "name": names[g]}
+                   for g in range(args.groups)],
+        "topics": topics,
         "spread": {"chi2": float(chi2), "dof": int(dof), "p": float(p_value)},
         "carry_over": {"topics": len(both), "spearman": float(carry.statistic), "p": float(carry.pvalue),
                        "first_half_until": str(days[len(days) // 2 - 1])},
@@ -226,14 +263,16 @@ def main() -> None:
     }
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "metrics.json").write_text(json.dumps(results, indent=2) + "\n")
-    run = write_run(args.out, "ml/scripts/taste_map.py", args.export, collection=[data["day"].min(), data["day"].max()],
-                    reels=len(data), groups=args.groups, **selection(args))
+    run = write_run(args.out, "ml/scripts/taste_map.py", args.export, collection=[shown["day"].min(), shown["day"].max()],
+                    groups=args.groups, named_by_hand=len(given), **selection(args))
 
     topics_figure(topics, overall, args.out / "topics")
     points = TSNE(2, perplexity=40, init="pca", random_state=0).fit_transform(vectors)
     share = {t["topic"]: t["skip_share"] - overall for t in topics}
     deviation = shown["topic"].map(share).fillna(0.0).to_numpy()
-    marked = {t["topic"]: f"{t['topic']} {t['skip_share']:.0%}" for t in topics if t["differs"]}
+    # The map names the topics that stand out most, three from each end of the list.
+    apart = [t for t in topics if t["differs"]]
+    marked = {t["topic"]: f"{t['topic']} {t['skip_share']:.0%}" for t in [*apart[:3], *apart[3:][-3:]]}
     map_figure(points, deviation, shown["topic"].to_numpy(), marked, args.out / "map")
 
     rows = ["| Topic | First frames | Labeled | Skipped | First half | Second half |", "|---|---|---|---|---|---|"]
@@ -245,11 +284,12 @@ def main() -> None:
     lines = [
         "# What the feed shows, and what gets skipped",
         f"- Data: {run['collection'][0]} – {run['collection'][1]}. {len(shown)} first frames that aren't ads,",
-        f"  {len(judged)} of them labeled first impressions, {overall:.0%} skipped. Another {int(blank.sum())} first frames",
+        f"  {len(judged)} of them labeled first impressions, {overall:.0%} skipped. Another {blank} first frames",
         "  show a loading screen, not the reel, and are left out",
         f"- Topics: CLIP ViT-B/32 embeddings of the first frames in {args.groups} k-means groups, each named after the one",
         f"  of {len(DESCRIPTIONS)} descriptions that fits it better than it fits the other groups; groups with the same name",
-        "  are one topic. The names are CLIP's, and a topic holds whatever looks alike, not only what its name says",
+        "  are one topic. The names are CLIP's, and a topic holds whatever looks alike, not only what its name says"
+        + (f". {len(given)} groups were named by hand after a look at their frames" if given else ""),
         "- Skipped: share of the topic's labeled first impressions, 95% Wilson interval. * marks a topic whose",
         "  interval doesn't include the share for all reels",
         f"- Do the topics differ at all? Chi-squared {chi2:.0f} on {dof} degrees of freedom, p = {p_value:.2g}",
