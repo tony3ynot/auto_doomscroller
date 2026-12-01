@@ -512,3 +512,44 @@ What it changes
 - The long blink is the gesture to rely on. The double wink costs a faster look at every
   wink-like frame and rarely works; dropping it would simplify the pacer further.
 - The next step for power is the camera's duty cycle, not the models.
+
+## 2026-12-01 · What the frame shows, and loading screens in its place
+
+Script: `ml/scripts/taste_map.py` · export 10-20 – 12-01 without 11-10 and the scripted battery
+runs (10474 first frames that aren't ads, 6459 labeled) · the topics and their shares are one
+person's taste and stay out of the repo; this entry keeps the method and what it says
+
+First frames grouped by what they show: CLIP ViT-B/32 embeddings, 30 k-means groups, each
+named after the description, out of 48, that fits it better than it fits the other groups.
+Groups with the same name are one topic; that left 19.
+
+- Topics do differ: their skip shares run from about a fifth to a half, against 32% for all
+  reels (chi-squared 101 on 18 degrees of freedom).
+- A topic's share half carries over. First half of the days against the second, over the 19
+  topics: Spearman 0.44 (p = 0.06). The two ends of the list hold; the middle shuffles.
+- The topic says little about one reel. Scoring each reel by its topic's share on earlier days
+  alone gives AUC 0.549. This is the frame head's +0.013 seen from another side.
+- The names are rough. Most first frames carry text, and the plain closest description called
+  nearly every group a captioned meme; naming a group by what sets it apart is better, but
+  a group named for scenery turned out to be news cards with Korean headlines.
+- The groups move between runs: a week's more data changed which reels fall together.
+
+Looking at the groups turned up a fault in the data
+- One group was nearly never skipped. Its frames show Instagram's loading screen, not a reel:
+  the reel had settled, by the accessibility tree, before the app had drawn it.
+- 244 first frames are such screens or black ones, 2.3% of all, nearly all Instagram and
+  nearly all between 11-12 and 11-20. Why those days isn't known.
+- On the export to 11-24 (a one-off check, not kept): 232 such frames, 120 of them labeled, 3%
+  skipped. Leaving them out, the frame head adds +0.011 (+0.003 to +0.019) where it added
+  +0.013, so the earlier conclusion stands, a little smaller.
+- Telling the model without the frame which reels have a blank first frame lifts it by 0.009.
+  That isn't about content: the reel that is up when the app opens is rarely skipped.
+- Fixed in `2efd880`: a first frame that is nearly one tone is taken again, for up to three
+  seconds. `is_blank` leaves such frames out of an analysis.
+
+What it changes
+- There is a taste to map, and it is weak next to who posted a reel and how the session is
+  going. A map is a way to look at the feed, not a better model.
+- "The app was just opened" is a feature worth trying, read directly, not through a frame.
+- Looking at the frames found what the metrics hadn't. Worth doing again after any change to
+  the capture.
