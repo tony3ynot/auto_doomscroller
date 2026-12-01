@@ -53,6 +53,37 @@ object Fingerprint {
 
     fun isFlat(fingerprint: FloatArray): Boolean = fingerprint.all { it == 0f }
 
+    /**
+     * A frame that is nearly one flat tone: the feed app's splash or loading screen, or a black
+     * screen before the video has drawn. Unlike [isFlat] it looks at the whole frame, so a small
+     * logo on a blank screen doesn't pass for a reel. `is_blank` in ml/src/autodoom/embed.py is
+     * the same test.
+     */
+    fun isBlank(bitmap: Bitmap): Boolean {
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        return isBlank(pixels, bitmap.width)
+    }
+
+    /** At least [BLANK_SHARE] of every fourth pixel each way is within [BLANK_TOLERANCE] grey levels of the median. */
+    fun isBlank(pixels: IntArray, stride: Int): Boolean {
+        val histogram = IntArray(256)
+        var count = 0
+        for (y in 0 until pixels.size / stride step BLANK_STEP) {
+            for (x in 0 until stride step BLANK_STEP) {
+                val p = pixels[y * stride + x]
+                histogram[(0.299f * (p shr 16 and 0xFF) + 0.587f * (p shr 8 and 0xFF) + 0.114f * (p and 0xFF)).toInt()]++
+                count++
+            }
+        }
+        if (count == 0) return false
+        var median = 0
+        var below = histogram[0]
+        while (below * 2 < count) below += histogram[++median]
+        val near = (maxOf(0, median - BLANK_TOLERANCE)..minOf(255, median + BLANK_TOLERANCE)).sumOf { histogram[it] }
+        return near >= BLANK_SHARE * count
+    }
+
     /** Pearson correlation of two non-flat fingerprints, in [-1, 1]. */
     fun similarity(a: FloatArray, b: FloatArray): Float {
         var dot = 0f
@@ -61,4 +92,7 @@ object Fingerprint {
     }
 
     private const val FLAT_STD = 2f
+    private const val BLANK_STEP = 4
+    private const val BLANK_TOLERANCE = 12
+    private const val BLANK_SHARE = 0.9f
 }

@@ -32,6 +32,16 @@ def first_frame(export_dir: str | Path, reel_id: int) -> Path | None:
     return path if path.exists() else None
 
 
+def is_blank(frame: str | Path, share: float = 0.9, tolerance: int = 12) -> bool:
+    """A frame that is nearly one flat tone: an app's splash or loading screen, or a black
+    screen before the video has drawn. At least ``share`` of it is within ``tolerance`` grey
+    levels of its median. The app checks its first frames the same way (``Fingerprint.kt``)."""
+    from PIL import Image
+
+    grey = np.asarray(Image.open(frame).convert("L").resize((56, 100)), dtype=np.int16)
+    return bool((np.abs(grey - np.median(grey)) <= tolerance).mean() >= share)
+
+
 def reel_text(row) -> str | None:
     """Caption (Instagram) or title (YouTube), plus the audio name when there is one."""
     parts = [t for t in (row.caption, row.audio) if isinstance(t, str) and t.strip()]

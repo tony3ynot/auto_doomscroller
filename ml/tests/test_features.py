@@ -47,3 +47,17 @@ def test_knn_only_looks_back_at_labeled_reels():
     assert k1[3] == 0.0  # same as reel 1, a watch; reel 3's own label is never used
     # Reel 2 is unlabeled, so the two neighbours of reel 3 are reels 1 and 0.
     assert knn_skip_rate(emb, is_skip, labeled, k=2)[3] == 0.5
+
+
+def test_is_blank_tells_a_loading_screen_from_a_picture(tmp_path):
+    Image = pytest.importorskip("PIL.Image")
+    from autodoom.embed import is_blank
+
+    splash = np.full((400, 224), 255, dtype=np.uint8)
+    splash[40:80, 90:130] = 20  # a small logo
+    picture = np.add.outer(np.arange(400), np.arange(224)).astype(float)
+    picture = (picture / picture.max() * 255).astype(np.uint8)
+    for name, pixels in (("splash", splash), ("black", np.zeros((400, 224), np.uint8)), ("picture", picture)):
+        Image.fromarray(pixels).save(tmp_path / f"{name}.jpg")
+    assert is_blank(tmp_path / "splash.jpg") and is_blank(tmp_path / "black.jpg")
+    assert not is_blank(tmp_path / "picture.jpg")

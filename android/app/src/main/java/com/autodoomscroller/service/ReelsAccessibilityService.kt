@@ -397,9 +397,10 @@ class ReelsAccessibilityService : AccessibilityService() {
     /**
      * [keep]: store a thumbnail with the reel; otherwise the frame only feeds loop detection.
      * The first kept frame is also kept at capture size, readable enough for OCR. A frame is
-     * dropped if the reel was moving when it was requested or is by the time it arrives. The
-     * first reel after the app opens can settle before its video has drawn anything, so a flat
-     * (all black) first frame is taken again a moment later.
+     * dropped if the reel was moving when it was requested or is by the time it arrives. A
+     * reel can settle before the app has drawn it: the video is still black, or the app's
+     * loading screen is still up. Such a blank first frame says nothing about the reel, so it
+     * is taken again a moment later.
      */
     private fun captureFrame(sequence: Int, adapter: TargetAppAdapter, keep: Boolean) {
         val bounds = mediaBounds ?: return
@@ -417,7 +418,8 @@ class ReelsAccessibilityService : AccessibilityService() {
             }
             val thumbnail = capture.scaledToWidth(ScreenCapturer.THUMBNAIL_WIDTH)
             val fingerprint = Fingerprint.of(thumbnail)
-            if (keep && !tracker.currentHasFrames && Fingerprint.isFlat(fingerprint) && elapsedMs < BLANK_RETRY_UNTIL_MS) {
+            val blank = Fingerprint.isFlat(fingerprint) || Fingerprint.isBlank(thumbnail)
+            if (keep && !tracker.currentHasFrames && blank && elapsedMs < BLANK_RETRY_UNTIL_MS) {
                 thumbnail.recycle()
                 hiRes?.recycle()
                 frameHandler.postDelayed({ captureFrame(sequence, adapter, keep = true) }, BLANK_RETRY_DELAY_MS)
@@ -485,7 +487,7 @@ class ReelsAccessibilityService : AccessibilityService() {
         const val SETTLE_POLL_MS = 50L
         const val SETTLE_TIMEOUT_MS = 1_500L
         const val BLANK_RETRY_DELAY_MS = 100L
-        const val BLANK_RETRY_UNTIL_MS = 1_000L
+        const val BLANK_RETRY_UNTIL_MS = 3_000L
         const val LOOP_SAMPLING_START_MS = 2_300L
         const val LOOP_SAMPLING_INTERVAL_MS = 1_000L
         const val LOOP_SAMPLING_MAX_MS = 120_000L
