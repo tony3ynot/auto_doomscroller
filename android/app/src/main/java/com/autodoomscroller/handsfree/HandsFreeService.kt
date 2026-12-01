@@ -6,9 +6,16 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CaptureRequest
 import android.os.SystemClock
 import android.util.Log
+import android.util.Range
 import android.util.Size
+import androidx.annotation.OptIn
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
@@ -39,8 +46,8 @@ import kotlin.math.hypot
  *
  * A foreground service, because Android only lets an app use the camera while the user can
  * see that it does. It is started from the app's screen and keeps the camera while the user is
- * in Instagram or YouTube. Frames are analysed only while a supported feed is in front, about
- * ten a second, and never stored.
+ * in Instagram or YouTube. Frames are analysed only while a supported feed is in front, a few
+ * a second and ten around a gesture ([AnalysisPacer]), and never stored.
  */
 class HandsFreeService : LifecycleService() {
     // One thread owns the models: they are created, used and closed on it.
@@ -48,9 +55,9 @@ class HandsFreeService : LifecycleService() {
     private var faces: FaceLandmarker? = null
     private var hands: GestureRecognizer? = null
     private val interpreter = GestureInterpreter()
+    private val pacer = AnalysisPacer()
     private var cameraProvider: ProcessCameraProvider? = null
     private var analysis: ImageAnalysis? = null
-    private var lastFrameAtMs = 0L
     private var stats = FrameStats()
 
     override fun onCreate() {
@@ -120,6 +127,7 @@ class HandsFreeService : LifecycleService() {
         )
     }
 
+    @OptIn(ExperimentalCamera2Interop::class)
     private fun bindCamera() {
         val provider = cameraProvider ?: return
         if (analysis != null) return
@@ -128,16 +136,30 @@ class HandsFreeService : LifecycleService() {
                 ResolutionStrategy(Size(640, 480), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER),
             )
             .build()
-        val useCase = ImageAnalysis.Builder()
+        val builder = ImageAnalysis.Builder()
             .setResolutionSelector(resolution)
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
             .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
-            .build()
+        slowestFrameRate(provider)?.let {
+            Camera2Interop.Extender(builder).setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it)
+        }
+        val useCase = builder.build()
         useCase.setAnalyzer(executor, ::analyze)
         provider.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, useCase)
         analysis = useCase
         if (BuildConfig.DEBUG) Log.d(TAG, "camera on")
     }
+
+    /**
+     * The lowest frame rate the front camera offers. A few frames a second are analysed, and the
+     * camera streaming thirty is a cost of its own.
+     */
+    private fun slowestFrameRate(provider: ProcessCameraProvider): Range<Int>? = runCatching {
+        val front = CameraSelector.DEFAULT_FRONT_CAMERA.filter(provider.availableCameraInfos).first()
+        Camera2CameraInfo.from(front)
+            .getCameraCharacteristic(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+            ?.minWithOrNull(compareBy<Range<Int>> { it.upper }.thenBy { it.lower })
+    }.getOrNull()
 
     private fun unbindCamera() {
         val useCase = analysis ?: return
@@ -152,8 +174,7 @@ class HandsFreeService : LifecycleService() {
             val now = SystemClock.elapsedRealtime()
             val faces = faces
             val hands = hands
-            if (faces == null || hands == null || now - lastFrameAtMs < FRAME_INTERVAL_MS) return
-            lastFrameAtMs = now
+            if (faces == null || hands == null || !pacer.wantsFace(now)) return
 
             val rotation = image.imageInfo.rotationDegrees
             val frame = BitmapImageBuilder(image.toBitmap()).build()
@@ -161,24 +182,28 @@ class HandsFreeService : LifecycleService() {
             val faceStart = SystemClock.elapsedRealtime()
             val face = faces.detectForVideo(frame, options, now)
             val handStart = SystemClock.elapsedRealtime()
-            val gesture = hands.recognizeForVideo(frame, options, now).gestures().firstOrNull()?.firstOrNull()
+            val handRan = pacer.wantsHand(now)
+            val gesture = if (handRan) hands.recognizeForVideo(frame, options, now).gestures().firstOrNull()?.firstOrNull() else null
             val handEnd = SystemClock.elapsedRealtime()
             val shapes = face.faceBlendshapes().orElse(null)?.firstOrNull()
+            val blinkLeft = shapes?.firstOrNull { it.categoryName() == "eyeBlinkLeft" }?.score()
+            val blinkRight = shapes?.firstOrNull { it.categoryName() == "eyeBlinkRight" }?.score()
             val signal = GestureFrame(
                 atMs = now,
-                blinkLeft = shapes?.firstOrNull { it.categoryName() == "eyeBlinkLeft" }?.score(),
-                blinkRight = shapes?.firstOrNull { it.categoryName() == "eyeBlinkRight" }?.score(),
-                thumbUp = gesture?.takeIf { it.categoryName() == "Thumb_Up" }?.score(),
+                blinkLeft = blinkLeft,
+                blinkRight = blinkRight,
+                thumbUp = pacer.onHand(now, handRan, gesture?.takeIf { it.categoryName() == "Thumb_Up" }?.score()),
             )
             interpreter.onFrame(signal)?.let { command ->
                 if (BuildConfig.DEBUG) Log.d(TAG, "command: $command")
                 HandsFree.send(command)
             }
+            pacer.onFace(now, faceSeen = shapes != null, winking = interpreter.winking)
             if (BuildConfig.DEBUG) {
                 val upright = if (rotation % 180 == 0) Size(image.width, image.height) else Size(image.height, image.width)
                 val openness = face.faceLandmarks().firstOrNull()?.let { eyeOpenness(it, upright) }
                 logEyes(signal, openness)
-                logStats(signal, openness, faceMs = handStart - faceStart, handMs = handEnd - handStart)
+                logStats(signal, openness, faceMs = handStart - faceStart, handMs = handEnd - handStart, handRan = handRan)
             }
         }
     }
@@ -193,13 +218,13 @@ class HandsFreeService : LifecycleService() {
     }
 
     /** Every couple of seconds: how long the models take, and the latest scores. */
-    private fun logStats(signal: GestureFrame, openness: Pair<Float, Float>?, faceMs: Long, handMs: Long) {
-        stats = stats.add(faceMs, handMs)
+    private fun logStats(signal: GestureFrame, openness: Pair<Float, Float>?, faceMs: Long, handMs: Long, handRan: Boolean) {
+        stats = stats.add(faceMs, handMs, handRan)
         if (signal.atMs - stats.sinceMs < STATS_INTERVAL_MS) return
-        val n = stats.frames
         Log.d(
             TAG,
-            "$n frames, face ${stats.faceMs / n} + hand ${stats.handMs / n} ms; ${eyes(signal, openness)} thumb=${signal.thumbUp.f()}",
+            "${stats.frames} frames, face ${stats.faceMs / stats.frames} ms; ${stats.handFrames} with the hand model, " +
+                "${stats.handMs / maxOf(stats.handFrames, 1)} ms; ${eyes(signal, openness)} thumb=${signal.thumbUp.f()}",
         )
         stats = FrameStats(sinceMs = signal.atMs)
     }
@@ -223,10 +248,13 @@ class HandsFreeService : LifecycleService() {
     private data class FrameStats(
         val sinceMs: Long = SystemClock.elapsedRealtime(),
         val frames: Int = 0,
+        val handFrames: Int = 0,
         val faceMs: Long = 0,
         val handMs: Long = 0,
     ) {
-        fun add(face: Long, hand: Long) = copy(frames = frames + 1, faceMs = faceMs + face, handMs = handMs + hand)
+        fun add(face: Long, hand: Long, handRan: Boolean) = copy(
+            frames = frames + 1, handFrames = handFrames + if (handRan) 1 else 0, faceMs = faceMs + face, handMs = handMs + hand,
+        )
     }
 
     private fun notification(): Notification {
@@ -257,7 +285,6 @@ class HandsFreeService : LifecycleService() {
         const val ACTION_STOP = "com.autodoomscroller.handsfree.STOP"
         private const val FACE_MODEL = "face_landmarker.task"
         private const val GESTURE_MODEL = "gesture_recognizer.task"
-        private const val FRAME_INTERVAL_MS = 100L
         private const val RELEASE_AFTER_MS = 5_000L
         private const val STATS_INTERVAL_MS = 2_000L
         private const val EYES_LOG_ABOVE = 0.35f
