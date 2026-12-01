@@ -24,6 +24,7 @@ object SessionController {
     private const val KEY_RESEARCH_MODE = "research_mode"
     private const val KEY_AD_SKIP = "ad_skip"
     private const val KEY_REAL_LIKES = "real_likes"
+    private const val KEY_SHOW_PREDICTIONS = "show_predictions"
 
     private lateinit var prefs: SharedPreferences
 
@@ -48,6 +49,11 @@ object SessionController {
      */
     val realLikes: StateFlow<Boolean> = _realLikes.asStateFlow()
 
+    private val _showPredictions = MutableStateFlow(false)
+
+    /** Show the skip model's probability on each reel. Off by default. */
+    val showPredictions: StateFlow<Boolean> = _showPredictions.asStateFlow()
+
     // One worker so session start/end writes run in the order the mode changed.
     private val sessionDispatcher = Dispatchers.IO.limitedParallelism(1)
 
@@ -61,6 +67,7 @@ object SessionController {
         _researchMode.value = prefs.getBoolean(KEY_RESEARCH_MODE, false)
         _adSkip.value = prefs.getBoolean(KEY_AD_SKIP, false)
         _realLikes.value = prefs.getBoolean(KEY_REAL_LIKES, false)
+        _showPredictions.value = prefs.getBoolean(KEY_SHOW_PREDICTIONS, false)
         val savedMode = prefs.getString(KEY_MODE, null)
             ?.let { name -> SessionMode.entries.firstOrNull { it.name == name } }
             ?: SessionMode.OFF
@@ -96,5 +103,10 @@ object SessionController {
     fun setRealLikes(enabled: Boolean) {
         _realLikes.value = enabled
         prefs.edit { putBoolean(KEY_REAL_LIKES, enabled) }
+    }
+
+    fun setShowPredictions(enabled: Boolean) {
+        _showPredictions.value = enabled
+        prefs.edit { putBoolean(KEY_SHOW_PREDICTIONS, enabled) }
     }
 }

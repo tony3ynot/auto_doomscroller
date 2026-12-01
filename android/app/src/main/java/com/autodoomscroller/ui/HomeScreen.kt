@@ -68,6 +68,7 @@ fun HomeScreen() {
     }
     val trainedOn by AppGraph.skipPredictor.trainedOn.collectAsStateWithLifecycle()
     val autoThreshold by AppGraph.skipPredictor.autoThreshold.collectAsStateWithLifecycle()
+    val showPredictions by SessionController.showPredictions.collectAsStateWithLifecycle()
     val labeledCounts by AppGraph.reelRepository.observeLabeledCounts()
         .collectAsStateWithLifecycle(initialValue = emptyMap())
 
@@ -114,6 +115,16 @@ fun HomeScreen() {
                         },
                         style = MaterialTheme.typography.bodySmall,
                     )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Show predictions")
+                            Text(
+                                "A small label on each reel with the model's P(skip)",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        Switch(checked = showPredictions, onCheckedChange = { SessionController.setShowPredictions(it) })
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("Skip ads")

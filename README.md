@@ -185,7 +185,7 @@ See [ml/README.md](ml/README.md) for the analysis loop and the quantization scri
 - [x] Hands-free mode: camera gestures to skip and like
 - [x] On-device inference and training
 - [x] Auto mode with corrections
-- [ ] Live prediction overlay
+- [x] Live prediction overlay
 - [x] Encoder quantization and on-device benchmarks
 - [ ] Taste map, session report card
 - [ ] UI languages other than Korean: reel tracking uses view IDs, but a few signals (YouTube

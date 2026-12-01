@@ -55,6 +55,10 @@ class ReelsAccessibilityService : AccessibilityService() {
     private lateinit var capturer: ScreenCapturer
     private lateinit var autoPilot: AutoPilot
     private lateinit var gestures: GestureDispatcher
+    private lateinit var label: PredictionLabel
+
+    /** P(skip) of the reel Auto mode has just skipped, to mention on the next reel's label. */
+    private var lastAutoSkipped: Float? = null
     private var loopDetector = LoopDetector()
 
     /** Where the current reel settled on screen; its frames are cropped to this. */
@@ -76,6 +80,7 @@ class ReelsAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         capturer = ScreenCapturer(this)
         gestures = GestureDispatcher(this)
+        label = PredictionLabel(this)
         autoPilot = AutoPilot(gestures)
         tracker = ReelTracker(
             AppGraph.reelRepository, AppGraph.thumbnailStore, AppGraph.appScope,
@@ -161,6 +166,7 @@ class ReelsAccessibilityService : AccessibilityService() {
 
     private fun pauseTracking() {
         HandsFree.setFeedVisible(false)
+        label.hide()
         if (tracker.currentSnapshot == null || tracker.currentPaused) return
         cancelFrames()
         tracker.pause()
@@ -278,6 +284,7 @@ class ReelsAccessibilityService : AccessibilityService() {
     private fun onOtherItem(state: FeedState.OtherItem, root: AccessibilityNodeInfo) {
         if (!showingOtherItem) {
             showingOtherItem = true
+            label.hide()
             cancelFrames()
             tracker.endCurrent(movedToNext = true)
             if (BuildConfig.DEBUG) {
@@ -312,9 +319,30 @@ class ReelsAccessibilityService : AccessibilityService() {
         if (autoPilot.isUndo(reel)) tracker.markUndone()
         val sequence = tracker.currentSequence ?: return
         loopDetector = LoopDetector()
-        waitUntilSettled(sequence, adapter)
+        // The last reel's label must be off the screen before this reel's first frame is taken.
+        val labelWasUp = label.showing
+        label.hide()
+        if (labelWasUp) {
+            frameHandler.postDelayed({ waitUntilSettled(sequence, adapter) }, PredictionLabel.CLEAR_MS)
+        } else {
+            waitUntilSettled(sequence, adapter)
+        }
         if (BuildConfig.DEBUG) frameHandler.postDelayed({ dumpTree(sequence) }, TREE_DUMP_DELAY_MS)
     }
+
+    /** Puts the model's answer on the reel, if the user asked to see it. */
+    private fun showPrediction(prediction: SkipPredictor.Prediction) {
+        val top = mediaBounds?.top ?: return
+        val skipProbability = prediction.skipProbability
+        if (!SessionController.showPredictions.value || skipProbability == null) return
+        val skipping = autoPilot.wantsSkip(skipProbability, prediction.autoThreshold) &&
+            !tracker.currentRevisit && !tracker.currentUndone
+        val before = lastAutoSkipped?.let { "  ·  skipped the last one (${percent(it)})" }.orEmpty()
+        lastAutoSkipped = null
+        label.show("skip ${percent(skipProbability)}" + (if (skipping) "  ·  skipping" else before), top, strong = skipping)
+    }
+
+    private fun percent(share: Float) = "${(share * 100).toInt()}%"
 
     /**
      * The reel's first frame is in: ask the skip model, and in Auto mode let it act. The frame
@@ -336,6 +364,7 @@ class ReelsAccessibilityService : AccessibilityService() {
                 Log.d(TAG, "P(skip)=${prediction.skipProbability?.let { "%.2f".format(it) } ?: "none yet"} " +
                     "@${reel.creator} ${elapsedMs}ms in, encoder ${prediction.encoderMs}ms")
             }
+            showPrediction(prediction)
             autoSkip(sequence, prediction)
         }
     }
@@ -360,6 +389,7 @@ class ReelsAccessibilityService : AccessibilityService() {
         }
         if (autoPilot.onPrediction(reel, skipProbability, prediction.autoThreshold)) {
             tracker.markAutoSkipped()
+            lastAutoSkipped = skipProbability
             if (BuildConfig.DEBUG) Log.d(TAG, "auto-skipped @${reel.creator} ${tracker.currentElapsedMs}ms in")
         }
     }
@@ -461,6 +491,7 @@ class ReelsAccessibilityService : AccessibilityService() {
     /** Tracking is off: stop, and let the model learn from what the session added. */
     private fun stopTracking() {
         HandsFree.setFeedVisible(false)
+        label.hide()
         cancelFrames()
         tracker.stop()
         AppGraph.skipPredictor.retrain(AppGraph.appScope)
@@ -478,6 +509,7 @@ class ReelsAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         readHandler.removeCallbacksAndMessages(null)
         stopTracking()
+        label.remove()
         scope.cancel()
         super.onDestroy()
     }
