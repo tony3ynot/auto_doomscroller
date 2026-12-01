@@ -1,0 +1,15 @@
+{
+  "script": "ml/scripts/battery.py",
+  "git_commit": "f774da5",
+  "device": {
+    "model": "SM-S921N",
+    "android": "17"
+  },
+  "runs": {
+    "learning": "2026-11-24T23:29:21+0900",
+    "handsfree": "2026-11-24T23:42:28+0900",
+    "learning-again": "2026-12-01T18:47:11+0900",
+    "handsfree-paced": "2026-12-01T18:09:31+0900",
+    "handsfree-paced2": "2026-12-01T18:29:02+0900"
+  }
+}

@@ -474,3 +474,41 @@ What it changes
   which the phone now does, and more weeks.
 - To know how many skips are wrong, and not only how many are taken back, Auto mode would
   have to leave a random few of the reels it wants to skip and see what the user does.
+
+## 2026-12-01 · Hands-free, analysing fewer frames
+
+Result: [results/2026-12-01-battery](../results/2026-12-01-battery/summary.md) · script:
+`ml/scripts/battery.py` on runs taken with `scripts/measure-battery.sh` · commit `f774da5`
+
+The run of 11-24 put hands-free mode at 5.0 W, three times the phone without it. It ran the
+face model and the hand model on ten camera frames a second. Three more ten-minute runs, same
+setup (Shorts swiped every 4 s, sound off, brightness fixed, the face in view), all on 12-01:
+Learning alone, and hands-free in two versions of a pacer that analyses fewer frames.
+
+| Run | Day | Discharge | Mean power | App CPU | Skin temperature |
+|---|---|---|---|---|---|
+| Learning | 11-24 | 73 mAh | 1.77 W | 6.6 s/min | 30.9 → 31.2 °C |
+| Hands-free, every frame | 11-24 | 214 mAh | 5.01 W | 69.3 s/min | 31.7 → 41.7 °C |
+| Learning | 12-01 | 70 mAh | 1.60 W | 7.0 s/min | 34.8 → 32.7 °C |
+| Hands-free, first pacer | 12-01 | 188 mAh | 4.36 W | 45.5 s/min | 35.4 → 41.9 °C |
+| Hands-free, second pacer | 12-01 | 165 mAh | 3.77 W | 32.5 s/min | 35.9 → 40.0 °C |
+
+- The first pacer looked at the face four times a second and went back to ten whenever an eye
+  began to close. Eyes close every few seconds: the logs showed the full rate about half the
+  time, and the saving was 13%.
+- The second ignores ordinary blinks and keeps the full rate only after a wink and while a
+  thumb is up; it runs the hand model once a second and asks the camera for 15 frames a
+  second, not 30. Processor time is less than half of what it was, and what hands-free adds to
+  Learning on the same day went from 3.2 W to 2.2 W.
+- It is still 2.4 times Learning. Less analysis no longer buys much: the camera being on is a
+  cost of its own, and the only way under it is to switch the camera off between looks.
+- The two days aren't quite the same phone: the system's estimate for the feed app itself is
+  350 mA on 11-24 and 260–270 mA on 12-01. Compare within a day, or by processor time.
+- Gestures on the second pacer: a long blink 3 of 3, a held thumbs-up 2 of 2, a double wink 0
+  of 3. The double wink only ever worked exaggerated, so this doesn't say the pacer broke it.
+
+What it changes
+- Hands-free ships with the second pacer. It is usable for longer, not for a whole evening.
+- The long blink is the gesture to rely on. The double wink costs a faster look at every
+  wink-like frame and rarely works; dropping it would simplify the pacer further.
+- The next step for power is the camera's duty cycle, not the models.
