@@ -443,3 +443,34 @@ What it changes
 - A correction, going back to a reel Auto mode skipped, is a WATCH label like any other and
   is in the next fit.
 - Not measured: what a fit costs in battery, and a first week on a phone with no history.
+
+## 2026-12-01 · A week of Auto mode
+
+Result: [results/2026-12-01-auto-mode](../results/2026-12-01-auto-mode/summary.md) · script:
+`ml/scripts/auto_mode.py` · the reels watched in Auto mode from 11-25 02:06, when the phone had
+fitted its own model, to 12-01
+
+- 2015 reels (ads aside), 1925 of them scored. Auto mode skipped 116, one in seventeen, each
+  after a median 0.8 s on screen. The user went back to 5 of them (4%).
+- That 4% is a floor on the wrong skips, not their share. A skipped reel has no label: the
+  user never judged it, and a wrong skip only shows if they bother to swipe back.
+- The user still skipped 269 reels by hand, so Auto mode took over 29% of the skipping. The
+  offline estimate at this threshold was a fifth.
+- It varies by the day: 67 skips on 11-30, between 2 and 20 on the others. The model leans on
+  how the session is going, and one evening of fast skipping gives it a lot to be sure about.
+- The probabilities of the reels it left alone still mean something. The user skipped 18% of
+  those under 0.3, 30% at 0.3–0.5, 52% at 0.5–0.6 and 62% at 0.6–0.7.
+- So a lower threshold is not the way to more skips. From 0.6 it would have skipped 24 more
+  labeled reels, 62% of them rightly; from 0.5, 80 more at 55%.
+- All of this came from one model, the fit of 11-25 (5515 reels, threshold 0.70). The phone
+  was meant to refit after every session, but a session only ended when the mode was switched
+  off, and it stayed in Auto mode all week. Fixed in `5559ea5`: leaving the feed asks for a
+  refit once 25 new labeled reels are in.
+
+What it changes
+- Auto mode does on the phone, unattended, about what the offline numbers promised: a
+  quarter of the skipping, with few skips taken back.
+- More skips have to come from a better model, not a lower bar: refitting as the data grows,
+  which the phone now does, and more weeks.
+- To know how many skips are wrong, and not only how many are taken back, Auto mode would
+  have to leave a random few of the reels it wants to skip and see what the user does.

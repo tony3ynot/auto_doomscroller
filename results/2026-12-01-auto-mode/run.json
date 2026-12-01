@@ -1,0 +1,7 @@
+{
+  "script": "ml/scripts/auto_mode.py",
+  "git_commit": "a5a2437",
+  "export": "20261201-175722",
+  "since": "2026-11-25 02:06:00",
+  "threshold": 0.7
+}
