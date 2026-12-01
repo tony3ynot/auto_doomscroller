@@ -49,6 +49,7 @@ Scripts in `scripts/` write a result folder under `results/` at the repo root
 | `frame_text.py` | Whether text read off the frame adds to the skip model |
 | `frame_head.py` | Frame similarity against a learned head on the frame embedding |
 | `live_predictions.py` | The predictions the phone made: same as offline, right about the user, ready in time |
+| `auto_mode.py` | What Auto mode skipped, what the user took back and what was left to them |
 | `learning_curve.py` | Skip AUC against the days of use the model has had |
 | `taste_map.py` | What the first frames show, by topic, and how often each topic is skipped |
 | `quantization.py` | Size, embedding fidelity and skip AUC of each encoder variant |
@@ -66,6 +67,7 @@ python ml/scripts/frame_text.py data/<export> --out results/<date>-frame-text
 python ml/scripts/frame_head.py data/<export> --out results/<date>-frame-head
 python ml/scripts/learning_curve.py data/<export> --out results/<date>-learning-curve
 python ml/scripts/taste_map.py data/<export> --out results/<date>-taste-map
+python ml/scripts/auto_mode.py data/<export> --out results/<date>-auto-mode
 python ml/scripts/live_predictions.py data/<export> --model ml/models/skip_model.json --out results/<date>-live-predictions
 
 pip install -e "ml[quant]"
