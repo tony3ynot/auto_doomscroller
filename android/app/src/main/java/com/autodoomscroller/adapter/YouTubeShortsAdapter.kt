@@ -14,7 +14,8 @@ import com.autodoomscroller.tracking.ReelSnapshot
  *
  * Shorts pages are rendered without view IDs, so reel details come from one walk over the
  * page; the like/save buttons found there are refreshed for state. Based on node dumps of the
- * Korean UI (October 2026).
+ * Korean UI (October 2026) and the English one (December 2026): the labels it reads are in
+ * those two languages.
  */
 class YouTubeShortsAdapter(private val clock: () -> Long = SystemClock::uptimeMillis) : TargetAppAdapter {
     override val packageName = PACKAGE
@@ -46,6 +47,7 @@ class YouTubeShortsAdapter(private val clock: () -> Long = SystemClock::uptimeMi
         var durationMs: Long? = null
         var commentsOpen = false
         var lastStateAtMs = 0L
+        var dumped = false
     }
 
     private var cache: PageCache? = null
@@ -80,7 +82,15 @@ class YouTubeShortsAdapter(private val clock: () -> Long = SystemClock::uptimeMi
         if (entry.isLive) return FeedState.OtherItem(isAd = false)
 
         val creator = entry.creator
-            ?: return if (sinceFirstMs < OTHER_ITEM_MIN_MS) FeedState.Unknown else FeedState.OtherItem(entry.isAd)
+        if (creator == null) {
+            // A page that never shows a channel is worth a look: an unknown kind of item, or a
+            // language this adapter can't read yet.
+            if (BuildConfig.DEBUG && !entry.dumped && sinceFirstMs >= DETAIL_READ_TIMES_MS.last()) {
+                entry.dumped = true
+                NodeTreeDumper.dump(page)
+            }
+            return if (sinceFirstMs < OTHER_ITEM_MIN_MS) FeedState.Unknown else FeedState.OtherItem(entry.isAd)
+        }
         if (now - entry.lastStateAtMs >= STATE_INTERVAL_MS) {
             readState(root, entry, sinceFirstMs)
             entry.lastStateAtMs = now
@@ -137,32 +147,32 @@ class YouTubeShortsAdapter(private val clock: () -> Long = SystemClock::uptimeMi
             val description = node.contentDescription?.toString()
             val className = node.className?.toString().orEmpty()
             if (channel == null) channel = description?.let(::channelFromDescription)
-            // Language-independent fallback: the handle itself is a button labelled "@name".
-            if (channel == null && className.endsWith("Button") && text?.trim()?.startsWith("@") == true) {
-                channel = text.trim().removePrefix("@").ifEmpty { null }
+            // Any language: the handle itself is a button labelled "@name".
+            if (channel == null && className.endsWith("Button")) {
+                channel = listOfNotNull(text, description).firstNotNullOfOrNull(::handle)
             }
             if (listOfNotNull(text, description).any(::isAdLabel)) {
                 entry.isAd = true
                 if (adTitle == null) adTitle = description?.lines()?.firstOrNull { it.isNotBlank() && !isAdLabel(it) }
             }
             if (listOfNotNull(text, description).any(::isPaidPromotionLabel)) entry.paidPromotion = true
-            if (title == null && node.isClickable && className.endsWith("ViewGroup") &&
-                !text.isNullOrBlank() && !text.startsWith("@")
-            ) {
-                title = text.trim()
+            // The title is a tappable block of text; newer layouts give it as a description.
+            // Hashtags under it are blocks of their own.
+            if (title == null && node.isClickable && (className.endsWith("ViewGroup") || className.endsWith(".View"))) {
+                title = (text ?: description)?.trim()?.takeUnless { it.isEmpty() || it.startsWith("@") || it.startsWith("#") }
             }
             // The sound row reads like "Helios · Jicmus".
             if (audio == null && text != null && " · " in text && !text.startsWith("@")) audio = text.trim()
             if (className.endsWith("RadioButton") && description != null) {
                 when {
-                    LIKE_MARKER in description -> {
+                    LIKE_MARKERS.any { it in description } -> {
                         entry.likeButton = node
                         entry.likeCount = CountParser.parse(description) ?: entry.likeCount
                     }
-                    description == SAVE_LABEL -> entry.saveButton = node
+                    description in SAVE_LABELS -> entry.saveButton = node
                 }
             }
-            if (className.endsWith("Button") && description?.startsWith(COMMENTS_PREFIX) == true) {
+            if (className.endsWith("Button") && description != null && isCommentsButton(description)) {
                 entry.commentCount = CountParser.parse(description) ?: entry.commentCount
             }
         }
@@ -216,9 +226,8 @@ class YouTubeShortsAdapter(private val clock: () -> Long = SystemClock::uptimeMi
         const val ENGAGEMENT_PANEL = "app_engagement_panel"
         const val PANEL_TITLE = "modern_title"
         val COMMENT_TITLES = setOf("댓글", "Comments")
-        const val LIKE_MARKER = "좋아요 표시"
-        const val SAVE_LABEL = "저장"
-        const val COMMENTS_PREFIX = "댓글"
+        val LIKE_MARKERS = listOf("좋아요 표시", "like this video")
+        val SAVE_LABELS = setOf("저장", "Save")
         const val SETTLED_SHARE = 0.75
         const val MAX_DEPTH = 25
         const val STATE_INTERVAL_MS = 1_000L
@@ -231,16 +240,31 @@ class YouTubeShortsAdapter(private val clock: () -> Long = SystemClock::uptimeMi
 }
 
 private val AD_LABELS = setOf("광고", "스폰서", "Sponsored", "Ad")
-private val HOURS = Regex("""(\d+)\s*시간""")
-private val MINUTES = Regex("""(\d+)\s*분""")
-private val SECONDS = Regex("""(\d+)\s*초""")
+private val HOURS = Regex("""(\d+)\s*(?:시간|hours?)""")
+private val MINUTES = Regex("""(\d+)\s*(?:분|minutes?)""")
+private val SECONDS = Regex("""(\d+)\s*(?:초|seconds?)""")
 
-/** "@duktem 채널로 이동" -> "duktem". */
+/** "@duktem 채널로 이동" or "Go to channel @duktem" -> "duktem". */
 internal fun channelFromDescription(description: String): String? {
     val trimmed = description.trim()
-    if (!trimmed.endsWith(" 채널로 이동")) return null
-    return trimmed.removeSuffix(" 채널로 이동").trim().removePrefix("@").ifEmpty { null }
+    val name = when {
+        trimmed.endsWith(" 채널로 이동") -> trimmed.removeSuffix(" 채널로 이동")
+        trimmed.startsWith("Go to channel ") -> trimmed.removePrefix("Go to channel ")
+        else -> return null
+    }
+    return name.trim().removePrefix("@").ifEmpty { null }
 }
+
+/** "@duktem" -> "duktem"; null for anything that isn't a handle on its own. */
+internal fun handle(label: CharSequence): String? {
+    val trimmed = label.toString().trim()
+    if (!trimmed.startsWith("@") || trimmed.any(Char::isWhitespace)) return null
+    return trimmed.removePrefix("@").ifEmpty { null }
+}
+
+/** "댓글 534개 보기" or "View 892 comments". */
+internal fun isCommentsButton(description: String): Boolean =
+    description.startsWith("댓글") || (description.startsWith("View ") && "comment" in description)
 
 /**
  * An ad slot labels itself "광고" / "스폰서", on its own or as one line of a card
@@ -255,16 +279,22 @@ internal fun isPaidPromotionLabel(text: CharSequence): Boolean {
     return value == "수수료 지급" || "유료 광고 포함" in value || "Includes paid promotion" in value
 }
 
-/** "0분 58초 중 0분 8초" -> (positionMs = 8000, durationMs = 58000). */
+/**
+ * "0분 58초 중 0분 8초" or "0 minutes 8 seconds of 0 minutes 58 seconds" ->
+ * (positionMs = 8000, durationMs = 58000). Korean gives the length first, English the position.
+ */
 internal fun parseTimeBar(description: String): Pair<Long, Long>? {
-    val parts = description.split(" 중 ")
-    if (parts.size != 2) return null
-    val durationMs = parseKoreanDuration(parts[0]) ?: return null
-    val positionMs = parseKoreanDuration(parts[1]) ?: return null
+    val (length, position) = when {
+        " 중 " in description -> description.split(" 중 ").takeIf { it.size == 2 }?.let { it[0] to it[1] }
+        " of " in description -> description.split(" of ").takeIf { it.size == 2 }?.let { it[1] to it[0] }
+        else -> null
+    } ?: return null
+    val durationMs = parseDuration(length) ?: return null
+    val positionMs = parseDuration(position) ?: return null
     return positionMs to durationMs
 }
 
-internal fun parseKoreanDuration(text: String): Long? {
+internal fun parseDuration(text: String): Long? {
     val units = listOf(HOURS to 3_600_000L, MINUTES to 60_000L, SECONDS to 1_000L)
     val matches = units.mapNotNull { (regex, ms) -> regex.find(text)?.groupValues?.get(1)?.toLongOrNull()?.times(ms) }
     return if (matches.isEmpty()) null else matches.sum()

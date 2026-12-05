@@ -20,4 +20,7 @@ class CountParserTest {
 
     @Test
     fun englishUnit() = assertEquals(12_300L, CountParser.parse("12.3K likes"))
+
+    @Test
+    fun aLetterThatStartsAWordIsNotAUnit() = assertEquals(5L, CountParser.parse("5 minutes ago"))
 }

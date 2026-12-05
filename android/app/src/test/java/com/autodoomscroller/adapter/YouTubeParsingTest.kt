@@ -18,6 +18,37 @@ class YouTubeParsingTest {
     fun otherDescriptionIsNotAChannel() = assertNull(channelFromDescription("@duktem을(를) 구독합니다."))
 
     @Test
+    fun englishChannel() {
+        assertEquals("duktem", channelFromDescription("Go to channel @duktem"))
+        assertNull(channelFromDescription("Subscribe to @duktem."))
+    }
+
+    @Test
+    fun aHandleOnItsOwn() {
+        assertEquals("먹기전에-l8b", handle("@먹기전에-l8b"))
+        assertNull(handle("Subscribe to @duktem."))
+        assertNull(handle("@duktem 채널로 이동"))
+        assertNull(handle("duktem"))
+    }
+
+    @Test
+    fun englishTimeBar() {
+        assertEquals(2_000L to 56_000L, parseTimeBar("0 minutes 2 seconds of 0 minutes 56 seconds"))
+        assertEquals(65_000L to 3_723_000L, parseTimeBar("1 minute 5 seconds of 1 hour 2 minutes 3 seconds"))
+    }
+
+    @Test
+    fun englishCounts() {
+        assertEquals(1_500L, CountParser.parse("like this video along with 1.5 thousand other people"))
+        assertEquals(770L, CountParser.parse("like this video along with 770 other people"))
+        assertEquals(2_300_000L, CountParser.parse("like this video along with 2.3 million other people"))
+        assertEquals(892L, CountParser.parse("View 892 comments"))
+        assertTrue(isCommentsButton("View 892 comments"))
+        assertTrue(isCommentsButton("댓글 534개 보기"))
+        assertFalse(isCommentsButton("Share this video"))
+    }
+
+    @Test
     fun timeBar() = assertEquals(8_000L to 58_000L, parseTimeBar("0분 58초 중 0분 8초"))
 
     @Test
