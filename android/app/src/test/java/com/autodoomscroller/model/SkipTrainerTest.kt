@@ -47,6 +47,24 @@ class SkipTrainerTest {
     }
 
     @Test
+    fun reelsAutoModeSkippedCountForTheThresholdButAreNotFittedOn() {
+        // The same reels again, as if Auto mode had skipped them: presumed skips, every one.
+        val presumed = examples.map { TrainingExample(it.features, it.frame, skipped = true, day = it.day, presumed = true) }
+        val both = examples + presumed
+        val days = fixture.getJSONObject("auto").getInt("days")
+
+        val alone = SkipTrainer.fit(examples, names, components)
+        val withPresumed = SkipTrainer.fit(both, names, components)
+        val probe = examples[3]
+        assertEquals(alone.predictSkip(probe.features, probe.frame), withPresumed.predictSkip(probe.features, probe.frame), 1e-6f)
+
+        val scores = SkipTrainer.rollingScores(both, names, days, components)!!
+        val judgedOnly = SkipTrainer.rollingScores(examples, names, days, components)!!
+        assertEquals(2 * judgedOnly.size, scores.size)
+        assertEquals(judgedOnly.count { it.skipped } + judgedOnly.size, scores.count { it.skipped })
+    }
+
+    @Test
     fun tooFewDaysKeepAutoLocked() {
         val days = fixture.getJSONObject("rolling").getInt("test_days")
         assertNull(SkipTrainer.rollingScores(examples, names, days + 1, components))

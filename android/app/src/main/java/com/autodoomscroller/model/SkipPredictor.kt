@@ -128,10 +128,11 @@ class SkipPredictor(
         val started = SystemClock.elapsedRealtime()
         val examples = withContext(Dispatchers.IO) { examples() }
         val current = _trainedOn.value
-        if (current != null && current.reels == examples.size) return@withLock // nothing new to learn from
+        val judged = examples.count { !it.presumed }
+        if (current != null && current.reels == judged && _autoThreshold.value != null) return@withLock // nothing new
         val fitted = withContext(Dispatchers.Default) { SkipTrainer.train(examples, ViewingHistory.NAMES) }
         if (fitted == null) {
-            Log.i(TAG, "${examples.size} labeled reels with a frame: too few to fit a skip model")
+            Log.i(TAG, "$judged labeled reels with a frame: too few to fit a skip model")
             return@withLock
         }
         withContext(Dispatchers.IO) {
@@ -139,26 +140,48 @@ class SkipPredictor(
             modelFile.writeText(fitted.toJson())
         }
         withContext(inference) { use(fitted) }
-        Log.i(TAG, "fitted on ${examples.size} reels in ${SystemClock.elapsedRealtime() - started} ms")
+        Log.i(TAG, "fitted on $judged reels in ${SystemClock.elapsedRealtime() - started} ms; " +
+            "${examples.size - judged} skipped by Auto mode count towards its threshold")
     }
 
-    /** Labeled first impressions with a stored embedding, with the features each had when it appeared. */
+    /**
+     * First impressions with a stored embedding, with the features each had when it appeared:
+     * the labeled ones, and the reels Auto mode skipped, presumed skipped unless the user went
+     * back to them (see [TrainingExample.presumed]).
+     */
     private suspend fun examples(): List<TrainingExample> {
         val embeddings = repository.allEmbeddings()
         val past = ViewingHistory()
         val zone = ZoneId.systemDefault()
-        return repository.allReels().mapNotNull { reel ->
+        val examples = mutableListOf<TrainingExample>()
+        var lastAutoSkip: Int? = null
+        for (reel in repository.allReels()) {
             val features = past.features(
                 reel.packageName, reel.creator, reel.caption, reel.audio, reel.mediaType, reel.paidPromotion,
                 reel.likeCount, reel.commentCount, reel.startedAtMs,
             )
             past.add(reel)
-            val frame = embeddings[reel.id]
-            if (reel.label == null || reel.revisit || frame == null) return@mapNotNull null
+            if (reel.isAd) continue
+            // The user came back to the reel Auto mode had just skipped: that skip was wrong.
+            if (reel.undone) {
+                lastAutoSkip?.let { examples[it] = examples[it].asWatched() }
+                lastAutoSkip = null
+            }
+            val frame = embeddings[reel.id] ?: continue
             val day = Instant.ofEpochMilli(reel.startedAtMs).atZone(zone).toLocalDate().toEpochDay()
-            TrainingExample(features, frame, reel.label == ReelLabel.SKIP, day)
+            when {
+                reel.autoSkipped -> {
+                    lastAutoSkip = examples.size
+                    examples += TrainingExample(features, frame, skipped = true, day = day, presumed = true)
+                }
+                reel.label != null && !reel.revisit ->
+                    examples += TrainingExample(features, frame, reel.label == ReelLabel.SKIP, day)
+            }
         }
+        return examples
     }
+
+    private fun TrainingExample.asWatched() = TrainingExample(features, frame, skipped = false, day = day, presumed = true)
 
     /**
      * Reels recorded before embeddings were kept can still be learned from if research mode

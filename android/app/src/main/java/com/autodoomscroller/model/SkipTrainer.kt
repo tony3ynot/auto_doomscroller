@@ -15,6 +15,14 @@ class TrainingExample(
     val skipped: Boolean,
     /** The local calendar day it was watched on, as an epoch day. */
     val day: Long,
+    /**
+     * Auto mode skipped this reel, so the user never judged it: [skipped] is true if the skip
+     * was left standing, false if the user went back. Such a reel is never fitted on, which
+     * would be the model agreeing with itself, but it does count when Auto mode's threshold
+     * is checked. Leaving these out removes exactly the reels the check is about, and after
+     * two weeks of Auto mode there was too little left above any threshold to keep it unlocked.
+     */
+    val presumed: Boolean = false,
 )
 
 /**
@@ -43,24 +51,27 @@ object SkipTrainer {
      * earned, or null when there is too little to learn from.
      */
     fun train(examples: List<TrainingExample>, names: List<String>): SkipModel? {
-        if (!fittable(examples)) return null
-        val ordered = examples.sortedBy { it.day }
-        val moments = Moments(ordered[0].frame.size).also { m -> ordered.forEach { m.add(it.frame) } }
-        val auto = rollingScores(ordered, names, AUTO_DAYS)?.let { autoThreshold(it) }
-        return fit(ordered, moments, names, COMPONENTS, C).copy(
-            trainedOn = SkipModel.TrainingSummary(ordered.size, LocalDate.ofEpochDay(ordered.last().day).toString()),
+        val judged = examples.filterNot { it.presumed }.sortedBy { it.day }
+        if (!fittable(judged)) return null
+        val moments = Moments(judged[0].frame.size).also { m -> judged.forEach { m.add(it.frame) } }
+        val auto = rollingScores(examples, names, AUTO_DAYS)?.let { autoThreshold(it) }
+        return fit(judged, moments, names, COMPONENTS, C).copy(
+            trainedOn = SkipModel.TrainingSummary(judged.size, LocalDate.ofEpochDay(judged.last().day).toString()),
             autoThreshold = auto?.threshold,
         )
     }
 
+    /** Fits on the reels the user judged; presumed ones are left out. */
     fun fit(examples: List<TrainingExample>, names: List<String>, components: Int = COMPONENTS, c: Double = C): SkipModel {
-        val moments = Moments(examples[0].frame.size).also { m -> examples.forEach { m.add(it.frame) } }
-        return fit(examples, moments, names, components, c)
+        val judged = examples.filterNot { it.presumed }
+        val moments = Moments(judged[0].frame.size).also { m -> judged.forEach { m.add(it.frame) } }
+        return fit(judged, moments, names, components, c)
     }
 
     /**
-     * Every reel of the last [days] days, scored by a model fitted on the days before its own.
-     * Null when there aren't that many days after the first two, which only ever train.
+     * Every reel of the last [days] days, scored by a model fitted on the judged reels of the
+     * days before its own. Null when there aren't that many days after the first two, which
+     * only ever train.
      */
     fun rollingScores(
         examples: List<TrainingExample>, names: List<String>, days: Int,
@@ -74,8 +85,11 @@ object SkipTrainer {
         var seen = 0
         val scores = mutableListOf<Scored>()
         for (day in testDays) {
-            while (seen < ordered.size && ordered[seen].day < day) moments.add(ordered[seen++].frame)
-            val earlier = ordered.subList(0, seen)
+            while (seen < ordered.size && ordered[seen].day < day) {
+                if (!ordered[seen].presumed) moments.add(ordered[seen].frame)
+                seen++
+            }
+            val earlier = ordered.subList(0, seen).filterNot { it.presumed }
             if (!fittable(earlier, minimum = 2)) return null
             val model = fit(earlier, moments, names, components, c)
             ordered.filter { it.day == day }.forEach { scores += Scored(model.predictSkip(it.features, it.frame), it.skipped) }
