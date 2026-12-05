@@ -588,3 +588,28 @@ What it changes
   in twenty taken back.
 - Anyone installing the app on an English phone now gets Shorts as well as Reels. A third
   language still loses Shorts; a debug build dumps the page it couldn't read.
+
+## 2026-12-06 · Auto mode locked itself
+
+Commit `ba38169`. Seen on the phone, the night of 12-05.
+
+- After the refit at 00:17 the model had no threshold, and the Auto option went grey: twelve
+  days into Auto mode, the phone's own check no longer found a probability from which 30 reels
+  were 90% skips.
+- The check only counted labeled reels, and a reel Auto mode skips gets no label. Those are
+  the reels with a high probability. So the longer Auto mode ran, the fewer reels were left
+  above any threshold to check it on: in eleven days, 12 labeled reels at 0.7 or more. The
+  threshold first crept up, 0.70 to 0.80, as the days before Auto mode left the 14-day
+  window, and then there was none.
+- Fix: for the threshold check, a reel Auto mode skipped counts as skipped if the user let
+  the skip stand and as watched if they went back to it. The model is still fitted only on
+  reels the user judged; fitting on its own skips would be the model agreeing with itself.
+- After it: refitted on 7861 reels, 209 Auto skips counted, threshold back at 0.70.
+
+What it changes
+- The check is now partly Auto mode marking its own work. A skip nobody undid isn't proof it
+  was right, only the best evidence the phone has.
+- The honest fix is the one already owed: leave a random few of the reels it wants to skip,
+  and check the threshold on those.
+- A rule that worked on five weeks of Learning data failed after two weeks of the behaviour
+  it enabled. Offline evaluation couldn't have shown this; running it did.
