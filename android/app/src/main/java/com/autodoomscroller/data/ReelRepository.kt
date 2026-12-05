@@ -19,6 +19,9 @@ class ReelRepository(private val dao: ReelDao) {
     fun observeLabeledCounts(): Flow<Map<String, Int>> =
         dao.observeLabeledCounts().map { counts -> counts.associate { it.packageName to it.count } }
 
+    /** A report on everything since [sinceMs], kept up to date as reels come in. */
+    fun observeReport(sinceMs: Long): Flow<Report> = dao.observeReportRows(sinceMs).map(Report::of)
+
     suspend fun allSessions(): List<SessionEntity> = dao.allSessions()
 
     suspend fun allReels(): List<ReelEntity> = dao.allReels()

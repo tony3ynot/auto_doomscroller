@@ -572,8 +572,8 @@ Result: [results/2026-12-05-auto-mode](../results/2026-12-05-auto-mode/summary.m
 - The phone has refitted since 12-01, when leaving the feed began to trigger it. The model on
   12-05 was fitted on 7831 reels, and its own check moved the threshold from 0.70 to 0.80.
   The summary's "from P(skip) 0.70" is the threshold of the first week.
-- Still one model's threshold at a time is not recorded with a reel. With refits it should
-  be, or the stretch each threshold was in force can't be told apart afterwards.
+- The threshold in force isn't recorded with a reel. Now that the phone refits it should be:
+  otherwise the stretch each threshold applied to can't be told apart afterwards.
 
 The interface in English (checked on the phone, 12-05, with each app set to en-US)
 - Instagram needed nothing: reels, creators, ads, counts and the scrubber come from view IDs

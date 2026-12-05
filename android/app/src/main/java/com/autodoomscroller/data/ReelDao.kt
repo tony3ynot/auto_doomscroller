@@ -23,6 +23,12 @@ interface ReelDao {
     @Query("SELECT packageName, COUNT(*) AS count FROM reels WHERE label IS NOT NULL GROUP BY packageName")
     fun observeLabeledCounts(): Flow<List<AppCount>>
 
+    @Query(
+        "SELECT creator, isAd, label, autoSkipped, undone, startedAtMs, endedAtMs, pausedMs FROM reels " +
+            "WHERE startedAtMs >= :sinceMs ORDER BY startedAtMs",
+    )
+    fun observeReportRows(sinceMs: Long): Flow<List<ReportRow>>
+
     @Query("SELECT * FROM sessions ORDER BY startedAtMs")
     suspend fun allSessions(): List<SessionEntity>
 

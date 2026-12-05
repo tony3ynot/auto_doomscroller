@@ -95,6 +95,10 @@ has no internet permission.
 4. When the **Auto** option becomes available, pick it. A reel it skips is on screen for
    under a second; if it was wrong, swipe back.
 
+The **Report** card sums up today and the last seven days: reels and minutes, how many you
+skipped yourself, how many Auto mode skipped for you and how many of those you took back,
+and the creators you watch and skip most.
+
 ### The switches
 
 | Setting | What it does |
@@ -240,7 +244,8 @@ web/       Browser extension (planned)
 - [x] Encoder quantization and on-device benchmarks
 - [ ] More than one user: the numbers above are one person's
 - [ ] Hands-free power: switch the camera off between looks
-- [ ] Taste map and session report in the app
+- [x] Report card in the app
+- [ ] Taste map in the app
 - [ ] UI languages other than Korean and English, for the wording listed under [Languages](#languages)
 - [ ] Browser extension
 

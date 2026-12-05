@@ -177,6 +177,8 @@ fun HomeScreen() {
                 }
             }
 
+            ReportCard()
+
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Data", style = MaterialTheme.typography.titleMedium)
