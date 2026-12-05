@@ -558,3 +558,33 @@ What it changes
 - "The app was just opened" is a feature worth trying, read directly, not through a frame.
 - Looking at the frames found what the metrics hadn't. Worth doing again after any change to
   the capture.
+
+## 2026-12-05 · Eleven days of Auto mode, and the app in English
+
+Result: [results/2026-12-05-auto-mode](../results/2026-12-05-auto-mode/summary.md) · script:
+`ml/scripts/auto_mode.py` · the reels watched in Auto mode from 11-25 02:06 to 12-05
+
+- 3965 reels (ads aside), 3777 scored. Auto mode skipped 209, one in eighteen, and the user
+  went back to 11 (5%). It took over 25% of the skipping. The first week alone gave 116
+  skips, 4% taken back and 29%: the picture holds with twice the reels.
+- The reels it left to the user sort as before by the probability it gave them: 18% skipped
+  under 0.3, 31% at 0.3–0.5, 58% at 0.5–0.6, 74% at 0.6–0.7.
+- The phone has refitted since 12-01, when leaving the feed began to trigger it. The model on
+  12-05 was fitted on 7831 reels, and its own check moved the threshold from 0.70 to 0.80.
+  The summary's "from P(skip) 0.70" is the threshold of the first week.
+- Still one model's threshold at a time is not recorded with a reel. With refits it should
+  be, or the stretch each threshold was in force can't be told apart afterwards.
+
+The interface in English (checked on the phone, 12-05, with each app set to en-US)
+- Instagram needed nothing: reels, creators, ads, counts and the scrubber come from view IDs
+  or from labels the adapter already had in both languages.
+- YouTube Shorts were not recorded at all. Shorts pages have no view IDs, and the channel,
+  without which there is no reel, was found by its Korean label. Fixed in `87f87e5` from node
+  dumps of the English app, and checked: Shorts are recognised and scored, their length and
+  like state read.
+
+What it changes
+- Auto mode's numbers are stable enough to state: about a quarter of the skipping, one skip
+  in twenty taken back.
+- Anyone installing the app on an English phone now gets Shorts as well as Reels. A third
+  language still loses Shorts; a debug build dumps the page it couldn't read.
