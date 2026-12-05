@@ -71,7 +71,7 @@ python ml/scripts/auto_mode.py data/<export> --out results/<date>-auto-mode
 python ml/scripts/live_predictions.py data/<export> --model ml/models/skip_model.json --out results/<date>-live-predictions
 
 pip install -e "ml[quant]"
-python -m autodoom.quantize --thumbnails data/<export>/thumbnails --out ml/models
+python -m autodoom.quantize --out ml/models --thumbnails data/<export>/thumbnails   # without --thumbnails: no int8_full
 python ml/scripts/quantization.py data/<export> --models ml/models --out results/<date>-quantization
 scripts/benchmark-encoder.sh results/<date>-encoder-latency   # phone connected; about twelve minutes
 

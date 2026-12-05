@@ -6,7 +6,11 @@ whole collection and keeps float input/output.
 
 Requires TensorFlow and the LiteRT runtime (``pip install -e "ml[quant]"``). Usage::
 
-    python -m autodoom.quantize --thumbnails data/<export>/thumbnails --out models/
+    python -m autodoom.quantize --out ml/models                                         # what the app needs
+    python -m autodoom.quantize --out ml/models --thumbnails data/<export>/thumbnails   # all four
+
+Without ``--thumbnails`` there is nothing to calibrate on, and ``int8_full`` is left out. The
+app packages ``encoder_fp16.tflite``.
 """
 
 from __future__ import annotations
@@ -97,7 +101,7 @@ def encode(model: Path, frames: list[Path], threads: int = 1) -> np.ndarray:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--thumbnails", type=Path, required=True, help="folder of an export's frames")
+    parser.add_argument("--thumbnails", type=Path, help="folder of an export's frames, to calibrate int8_full on")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--calibration-size", type=int, default=200)
     args = parser.parse_args()
@@ -106,8 +110,11 @@ def main() -> None:
     saved_model_dir = args.out / "encoder_saved_model"
     build_encoder().export(str(saved_model_dir))
 
-    calibration = calibration_frames(args.thumbnails, args.calibration_size)
+    calibration = calibration_frames(args.thumbnails, args.calibration_size) if args.thumbnails else []
     for variant in VARIANTS:
+        if variant == "int8_full" and not calibration:
+            print(f"{variant:>13}: left out, it needs --thumbnails to calibrate on")
+            continue
         model = convert(saved_model_dir, variant, calibration)
         path = args.out / f"encoder_{variant}.tflite"
         path.write_bytes(model)
